@@ -21,6 +21,21 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class _NgrokClient extends http.BaseClient {
+  final http.Client _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    request.headers['ngrok-skip-browser-warning'] = 'true';
+    // ignore: avoid_print
+    print('NGROK header ditambahkan: ${request.method} ${request.url}');
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
 class ApiService {
   // Ganti saat build/run, contoh Android emulator:
   // flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
@@ -31,6 +46,9 @@ class ApiService {
 
   static const Duration _timeout = Duration(seconds: 15);
   static const Duration _uploadTimeout = Duration(seconds: 60);
+
+  /// Semua request lewat klien ini agar header ngrok selalu ikut terkirim.
+  static final http.Client _client = _NgrokClient();
 
   /// Dipanggil sekali saat server membalas 401 (token dicabut/tidak valid).
   /// Token lokal sudah dihapus sebelum callback ini dipanggil.
@@ -145,7 +163,7 @@ class ApiService {
     required String fallback,
   }) async {
     final response = await _send(
-      () => http.post(
+      () => _client.post(
         Uri.parse('$baseUrl$endpoint'),
         headers: _jsonHeaders,
         body: jsonEncode(payload),
@@ -183,7 +201,7 @@ class ApiService {
     required String password,
   }) async {
     final response = await _send(
-      () => http.post(
+      () => _client.post(
         Uri.parse('$baseUrl/register'),
         headers: _jsonHeaders,
         body: jsonEncode({
@@ -218,7 +236,7 @@ class ApiService {
   /// Server selalu membalas sukses, terdaftar atau tidak.
   static Future<void> forgotPassword({required String email}) async {
     final response = await _send(
-      () => http.post(
+      () => _client.post(
         Uri.parse('$baseUrl/forgot-password'),
         headers: _jsonHeaders,
         body: jsonEncode({'email': email}),
@@ -239,7 +257,7 @@ class ApiService {
     required String passwordConfirmation,
   }) async {
     final response = await _send(
-      () => http.post(
+      () => _client.post(
         Uri.parse('$baseUrl/reset-password'),
         headers: _jsonHeaders,
         body: jsonEncode({
@@ -304,13 +322,13 @@ class ApiService {
     final response = await _send(() {
       switch (method) {
         case 'GET':
-          return http.get(uri, headers: requestHeaders);
+          return _client.get(uri, headers: requestHeaders);
         case 'POST':
-          return http.post(uri, headers: requestHeaders, body: body);
+          return _client.post(uri, headers: requestHeaders, body: body);
         case 'PUT':
-          return http.put(uri, headers: requestHeaders, body: body);
+          return _client.put(uri, headers: requestHeaders, body: body);
         case 'DELETE':
-          return http.delete(uri, headers: requestHeaders, body: body);
+          return _client.delete(uri, headers: requestHeaders, body: body);
         default:
           throw ArgumentError('HTTP method tidak didukung: $method');
       }
@@ -455,7 +473,7 @@ class ApiService {
       );
 
     final response = await _send(
-      () async => http.Response.fromStream(await request.send()),
+      () async => http.Response.fromStream(await _client.send(request)),
       timeout: _uploadTimeout,
     );
 
@@ -479,7 +497,7 @@ class ApiService {
 
   static Future<List<CategoryModel>> getCategories() async {
     final response = await _send(
-      () => http.get(
+      () => _client.get(
         Uri.parse('$baseUrl/categories'),
         headers: const {'Accept': 'application/json'},
       ),
